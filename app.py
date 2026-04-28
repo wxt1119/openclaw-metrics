@@ -33,44 +33,53 @@ class MetricsCollector:
     
     def _collect_system(self) -> dict:
         """系统指标"""
-        memory_dir = WORKSPACE / "memory"
-        memory_files = list(memory_dir.glob("2026-*.md")) if memory_dir.exists() else []
-        
-        today = datetime.now()
-        week_ago = today - timedelta(days=7)
-        
-        weekly_files = [f for f in memory_files if self._file_date(f) >= week_ago]
-        skills_count = len([d for d in (WORKSPACE / "skills").glob("*") if d.is_dir()])
-        
-        return {
-            "weekly_active_days": len(weekly_files),
-            "total_memory_files": len(memory_files),
-            "workspace_size_mb": round(self._dir_size(WORKSPACE) / (1024 * 1024), 1),
-            "skills_count": skills_count,
-        }
+        try:
+            memory_dir = WORKSPACE / "memory"
+            memory_files = list(memory_dir.glob("2026-*.md")) if memory_dir.exists() else []
+            
+            today = datetime.now()
+            week_ago = today - timedelta(days=7)
+            
+            weekly_files = [f for f in memory_files if self._file_date(f) >= week_ago]
+            skills_dir = WORKSPACE / "skills"
+            skills_count = len([d for d in skills_dir.glob("*") if d.is_dir()]) if skills_dir.exists() else 0
+            ws_size = round(self._dir_size(WORKSPACE) / (1024 * 1024), 1) if WORKSPACE.exists() else 0
+            
+            return {
+                "weekly_active_days": len(weekly_files),
+                "total_memory_files": len(memory_files),
+                "workspace_size_mb": ws_size,
+                "skills_count": skills_count,
+            }
+        except Exception:
+            return {"weekly_active_days": 0, "total_memory_files": 0, "workspace_size_mb": 0, "skills_count": 0}
     
     def _collect_skills(self) -> dict:
         """Skills指标"""
-        skills_dir = WORKSPACE / "skills"
-        skills_info = []
-        
-        for skill_dir in skills_dir.glob("*"):
-            if skill_dir.is_dir():
-                mtime = skill_dir.stat().st_mtime
-                modified = datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M")
-                skills_info.append({
-                    "name": skill_dir.name,
-                    "has_doc": (skill_dir / "SKILL.md").exists(),
-                    "has_scripts": (skill_dir / "scripts").exists(),
-                    "modified": modified,
-                })
-        
-        skills_info.sort(key=lambda x: x["modified"], reverse=True)
-        
-        return {
-            "total": len(skills_info),
-            "top_active": skills_info[:5],
-        }
+        try:
+            skills_dir = WORKSPACE / "skills"
+            skills_info = []
+            
+            if skills_dir.exists():
+                for skill_dir in skills_dir.glob("*"):
+                    if skill_dir.is_dir():
+                        mtime = skill_dir.stat().st_mtime
+                        modified = datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M")
+                        skills_info.append({
+                            "name": skill_dir.name,
+                            "has_doc": (skill_dir / "SKILL.md").exists(),
+                            "has_scripts": (skill_dir / "scripts").exists(),
+                            "modified": modified,
+                        })
+            
+            skills_info.sort(key=lambda x: x["modified"], reverse=True)
+            
+            return {
+                "total": len(skills_info),
+                "top_active": skills_info[:5],
+            }
+        except Exception:
+            return {"total": 0, "top_active": []}
     
     def _collect_automations(self) -> dict:
         """自动化任务指标"""
@@ -95,27 +104,30 @@ class MetricsCollector:
     
     def _collect_memory(self) -> dict:
         """记忆文件指标"""
-        memory_dir = WORKSPACE / "memory"
-        recent = []
-        
-        today = datetime.now()
-        for i in range(7):
-            date = today - timedelta(days=i)
-            file_path = memory_dir / f"{date.strftime('%Y-%m-%d')}.md"
+        try:
+            memory_dir = WORKSPACE / "memory"
+            recent = []
             
-            if file_path.exists():
-                content = file_path.read_text(encoding="utf-8")
-                recent.append({
-                    "date": date.strftime("%Y-%m-%d"),
-                    "lines": len(content.splitlines()),
-                })
-            else:
-                recent.append({
-                    "date": date.strftime("%Y-%m-%d"),
-                    "lines": 0,
-                })
-        
-        return {"recent_7_days": recent}
+            today = datetime.now()
+            for i in range(7):
+                date = today - timedelta(days=i)
+                file_path = memory_dir / f"{date.strftime('%Y-%m-%d')}.md"
+                
+                if file_path.exists():
+                    content = file_path.read_text(encoding="utf-8")
+                    recent.append({
+                        "date": date.strftime("%Y-%m-%d"),
+                        "lines": len(content.splitlines()),
+                    })
+                else:
+                    recent.append({
+                        "date": date.strftime("%Y-%m-%d"),
+                        "lines": 0,
+                    })
+            
+            return {"recent_7_days": recent}
+        except Exception:
+            return {"recent_7_days": []}
     
     def _file_date(self, file_path: Path) -> datetime:
         try:
@@ -124,11 +136,14 @@ class MetricsCollector:
             return datetime.min
     
     def _dir_size(self, path: Path) -> int:
-        total = 0
-        for entry in path.rglob("*"):
-            if entry.is_file():
-                total += entry.stat().st_size
-        return total
+        try:
+            total = 0
+            for entry in path.rglob("*"):
+                if entry.is_file():
+                    total += entry.stat().st_size
+            return total
+        except Exception:
+            return 0
 
 
 # 全局收集器实例
@@ -139,7 +154,10 @@ latest_metrics = None
 @app.route('/')
 def index():
     """主页 - 返回监控面板"""
-    return render_template('dashboard.html')
+    try:
+        return render_template('dashboard.html')
+    except Exception as e:
+        return f"<h1>OpenClaw Metrics</h1><p>Dashboard template not available: {e}</p>", 500
 
 
 @app.route('/api/metrics')
@@ -157,10 +175,13 @@ def refresh_metrics():
     global latest_metrics
     latest_metrics = collector.collect()
     
-    # 保存到文件
-    METRICS_DIR.mkdir(exist_ok=True)
-    with open(METRICS_DIR / "latest.json", "w", encoding="utf-8") as f:
-        json.dump(latest_metrics, f, ensure_ascii=False, indent=2)
+    # 保存到文件（Vercel无状态环境可能失败，忽略错误）
+    try:
+        METRICS_DIR.mkdir(exist_ok=True)
+        with open(METRICS_DIR / "latest.json", "w", encoding="utf-8") as f:
+            json.dump(latest_metrics, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
     
     return jsonify(latest_metrics)
 
@@ -168,29 +189,35 @@ def refresh_metrics():
 @app.route('/api/history')
 def get_history():
     """API: 获取历史数据"""
-    history_files = list(METRICS_DIR.glob("metrics_*.json"))
-    history_files.sort(reverse=True)
-    
-    history = []
-    for file_path in history_files[:30]:  # 最近30天
-        try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                history.append({
-                    "date": data.get("date", file_path.stem.replace("metrics_", "")),
-                    "weekly_active": data.get("system", {}).get("weekly_active_days", 0),
-                    "health_rate": data.get("automations", {}).get("health_rate", 0),
-                })
-        except:
-            pass
-    
-    return jsonify(history)
+    try:
+        history_files = list(METRICS_DIR.glob("metrics_*.json"))
+        history_files.sort(reverse=True)
+        
+        history = []
+        for file_path in history_files[:30]:  # 最近30天
+            try:
+                with open(file_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    history.append({
+                        "date": data.get("date", file_path.stem.replace("metrics_", "")),
+                        "weekly_active": data.get("system", {}).get("weekly_active_days", 0),
+                        "health_rate": data.get("automations", {}).get("health_rate", 0),
+                    })
+            except:
+                pass
+        
+        return jsonify(history)
+    except Exception:
+        return jsonify([])
 
 
 @app.route('/static/<path:filename>')
 def static_files(filename):
     """静态文件服务"""
-    return send_from_directory('static', filename)
+    try:
+        return send_from_directory('static', filename)
+    except Exception:
+        return "", 404
 
 
 def print_access_info():
